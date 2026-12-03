@@ -9,7 +9,6 @@ from slack_sdk import WebClient
 from slack_sdk.errors import SlackApiError
 
 KST = timezone(timedelta(hours=9))
-kst_now = datetime.now(KST)
 
 # 기본 설정
 SLACK_TOKEN = os.getenv("SLACK_BOT_TOKEN")
@@ -32,9 +31,18 @@ genai_client = genai.Client(
     location=os.getenv("GCP_LOCATION", "global")
 )
 
-def get_yesterday_messages():
-    yesterday = kst_now - timedelta(days=1)
-    start = datetime(yesterday.year, yesterday.month, yesterday.day, tzinfo=KST)
+def resolve_target_date(raw=None):
+    """요약 대상 날짜(KST)를 정한다.
+
+    raw(YYYY-MM-DD)가 주어지면 그 날짜를, 없으면 '실행 시점 기준 어제'를 쓴다.
+    실행이 지연돼도 원하는 날짜를 정확히 요약하거나, 누락된 날짜를 다시 돌릴 수 있게 하기 위함.
+    """
+    if raw:
+        return datetime.strptime(raw.strip(), "%Y-%m-%d").date()
+    return (datetime.now(KST) - timedelta(days=1)).date()
+
+def get_messages_for_date(target_date):
+    start = datetime(target_date.year, target_date.month, target_date.day, tzinfo=KST)
     end = start + timedelta(days=1)
 
     raw_messages = get_all_messages(CHANNEL_ID, start.timestamp(), end.timestamp())
@@ -82,7 +90,7 @@ def get_all_messages(channel_id, start_ts, end_ts, max_pages=100):
 
 def summarize_messages(messages):
     if len(messages) < 2:
-        return "어제는 알림 메시지가 없습니다."
+        return "해당 일자에는 알림 메시지가 없습니다."
 
     system_instruction = """당신은 Slack 알림 메시지를 요약하는 비서입니다.
 아래 제공되는 Slack 알림 메시지 목록(--- MESSAGES START --- 와 --- MESSAGES END --- 사이의 텍스트)을 바탕으로 정보를 정리해서 알려주세요.
@@ -125,11 +133,11 @@ def split_text_into_chunks(text, chunk_size=3000):
     """Slack block text 제한(3000자)에 맞춰 문자열 분할"""
     return [text[i:i+chunk_size] for i in range(0, len(text), chunk_size)]
 
-def post_summary(summary):
+def post_summary(summary, target_date):
     # 기본 헤더
     header_text = (
         f"*📋 본 요약은 참고용입니다.*\n"
-        f"알림 요약 ({(kst_now - timedelta(days=1)).date().isoformat()})\n"
+        f"알림 요약 ({target_date.isoformat()})\n"
     )
 
     # 전체 텍스트 (헤더 + summary)
@@ -178,6 +186,8 @@ def extract_message_text(message):
 
 
 if __name__ == "__main__":
-    messages = get_yesterday_messages()
+    target_date = resolve_target_date(os.getenv("TARGET_DATE"))
+    print(f"요약 대상 날짜: {target_date.isoformat()}")
+    messages = get_messages_for_date(target_date)
     summary = summarize_messages(messages)
-    post_summary(summary)
+    post_summary(summary, target_date)

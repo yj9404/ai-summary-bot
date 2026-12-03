@@ -97,10 +97,10 @@ class TestExtractMessageText(unittest.TestCase):
 
 class TestSummarizeMessages(unittest.TestCase):
     def test_empty_messages(self):
-        self.assertEqual(ai_bot.summarize_messages([]), "어제는 알림 메시지가 없습니다.")
+        self.assertEqual(ai_bot.summarize_messages([]), "해당 일자에는 알림 메시지가 없습니다.")
 
     def test_single_message(self):
-        self.assertEqual(ai_bot.summarize_messages(["single message"]), "어제는 알림 메시지가 없습니다.")
+        self.assertEqual(ai_bot.summarize_messages(["single message"]), "해당 일자에는 알림 메시지가 없습니다.")
 
     def test_sanitize_delimiters(self):
         # Create malicious messages that try to break out of delimiters
@@ -159,6 +159,21 @@ class TestGetAllMessages(unittest.TestCase):
 
         self.assertEqual(len(messages), 3)
         self.assertEqual(ai_bot.client.conversations_history.call_count, 3)
+
+class TestResolveTargetDate(unittest.TestCase):
+    def test_explicit_date(self):
+        from datetime import date
+        self.assertEqual(ai_bot.resolve_target_date("2026-12-01"), date(2026, 12, 1))
+
+    def test_default_is_yesterday_kst(self):
+        from datetime import datetime, timedelta
+        expected = (datetime.now(ai_bot.KST) - timedelta(days=1)).date()
+        self.assertEqual(ai_bot.resolve_target_date(None), expected)
+        self.assertEqual(ai_bot.resolve_target_date(""), expected)
+
+    def test_invalid_format_raises(self):
+        with self.assertRaises(ValueError):
+            ai_bot.resolve_target_date("2026/12/01")
 
 if __name__ == "__main__":
     unittest.main()
